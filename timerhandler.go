@@ -38,12 +38,11 @@ func (th *timersModule) create(typ timerType, dur time.Duration, fun *moonlight.
 
 	th.latestID++
 	t := &timer{
-		typ:     typ,
-		fun:     fun,
-		dur:     dur,
-		channel: make(chan struct{}, 1),
-		th:      th,
-		id:      th.latestID,
+		typ: typ,
+		fun: fun,
+		dur: dur,
+		th:  th,
+		id:  th.latestID,
 	}
 	t.ud = timerUserData(t)
 

@@ -12,14 +12,10 @@ import (
 
 type Runtime struct {
 	rt *rt.Runtime
-	// curCont is the GoCont of the Go function currently executing on the
-	// main thread. We can't rely on rt.Thread.CurrentCont() for this: it's a
-	// single mutable field on the thread, not a stack, so any nested Lua call
-	// made from within a Go function (e.g. via Call/Call1/MustDoString)
-	// overwrites it for the duration of that call and leaves it pointing at
-	// the nested call's continuation afterwards instead of restoring it.
-	// GoFunction saves/restores curCont around each invocation so it always
-	// reflects the right GoCont even after nested calls back into Lua.
+	// curCont is the GoCont of the Go function currently executing. Each
+	// GoFunction invocation gets its own shallow copy of Runtime with the
+	// right curCont, so concurrent Lua execution (pipeline goroutines, timers,
+	// background jobs) never shares or clobbers it.
 	curCont *rt.GoCont
 }
 
@@ -47,20 +43,20 @@ func (mlr *Runtime) UnderlyingRuntime() *rt.Runtime {
 }
 
 func (mlr *Runtime) PushNext1(v Value) {
-	mlr.curCont.Next().Push(mlr.rt.MainThread().Runtime, v)
+	mlr.curCont.Next().Push(mlr.rt, v)
 }
 
 func (mlr *Runtime) PushNext(args ...Value) {
-	mlr.curCont.PushingNext(mlr.rt.MainThread().Runtime, args...)
+	mlr.curCont.PushingNext(mlr.rt, args...)
 }
 
 func (mlr *Runtime) Call1(val Value, args ...Value) (Value, error) {
-	return rt.Call1(mlr.rt.MainThread(), val, args...)
+	return rt.Call1(rt.NewThread(mlr.rt), val, args...)
 }
 
 func (mlr *Runtime) Call(f Value, args ...Value) ([]Value, error) {
-	t := mlr.rt.MainThread()
-	term := rt.NewTerminationWith(t.CurrentCont(), 0, true)
+	t := rt.NewThread(mlr.rt)
+	term := rt.NewTerminationWith(nil, 0, true)
 
 	if err := rt.Call(t, f, args, term); err != nil {
 		return nil, err

@@ -33,9 +33,10 @@ type timer struct {
 	dur     time.Duration
 	fun     *moonlight.Closure
 	th      *timersModule
-	ticker  *time.Ticker
 	ud      *moonlight.UserData
-	channel chan struct{}
+	// replaced on every start; a signal from an old run must not reach a
+	// newer run's goroutine
+	stopCh chan struct{}
 }
 
 func (t *timer) start() error {
@@ -50,50 +51,84 @@ func (t *timer) start() error {
 		return errors.New("timer duration must be positive")
 	}
 
+	ticker := time.NewTicker(t.dur)
+	stopCh := make(chan struct{}, 1)
+	t.stopCh = stopCh
 	t.running = true
+
 	t.th.mu.Lock()
 	t.th.running++
 	t.th.mu.Unlock()
 	t.th.wg.Add(1)
-	t.ticker = time.NewTicker(t.dur)
 
-	go func() {
-		for {
-			select {
-			case <-t.ticker.C:
-				_, err := l.Call1(moonlight.FunctionValue(t.fun))
-				if err != nil {
-					fmt.Fprintln(os.Stderr, "Error in function:\n", err)
-					t.stop()
-				}
-				// only run one for timeout
-				if t.typ == timerTimeout {
-					t.stop()
-				}
-			case <-t.channel:
-				t.ticker.Stop()
-				return
-			}
-		}
-	}()
+	go t.run(ticker, stopCh)
 
 	return nil
 }
 
-func (t *timer) stop() error {
+func (t *timer) run(ticker *time.Ticker, stopCh chan struct{}) {
+	defer t.th.wg.Done()
+	defer ticker.Stop()
+	defer t.endRun(stopCh)
+
+	for {
+		select {
+		case <-stopCh:
+			return
+		case <-ticker.C:
+			if !t.currentRun(stopCh) {
+				return
+			}
+
+			_, err := l.Call1(moonlight.FunctionValue(t.fun))
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "Error in function:\n", err)
+				return
+			}
+
+			// only run one for timeout
+			if t.typ == timerTimeout {
+				return
+			}
+		}
+	}
+}
+
+func (t *timer) currentRun(stopCh chan struct{}) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	if !t.running {
-		return errors.New("timer not running")
-	}
+	return t.running && t.stopCh == stopCh
+}
 
-	t.channel <- struct{}{}
-	t.running = false
+func (t *timer) endRun(stopCh chan struct{}) {
+	t.mu.Lock()
+	if t.stopCh == stopCh {
+		t.running = false
+	}
+	t.mu.Unlock()
+
 	t.th.mu.Lock()
 	t.th.running--
 	t.th.mu.Unlock()
-	t.th.wg.Done()
+}
+
+func (t *timer) stop() error {
+	t.mu.Lock()
+
+	if !t.running {
+		t.mu.Unlock()
+		return errors.New("timer not running")
+	}
+
+	stopCh := t.stopCh
+	t.running = false
+	t.mu.Unlock()
+
+	select {
+	case stopCh <- struct{}{}:
+	default:
+	}
 
 	return nil
 }

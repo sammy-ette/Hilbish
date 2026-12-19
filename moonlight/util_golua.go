@@ -15,7 +15,7 @@ func (mlr *Runtime) DoString(code string) (Value, error) {
 	chunk, err := mlr.rt.CompileAndLoadLuaChunk("<string>", []byte(code), rt.TableValue(mlr.rt.GlobalEnv()))
 	var ret rt.Value
 	if chunk != nil {
-		ret, err = rt.Call1(mlr.rt.MainThread(), rt.FunctionValue(chunk))
+		ret, err = mlr.Call1(rt.FunctionValue(chunk))
 	}
 
 	return ret, err
@@ -74,7 +74,7 @@ func (mlr *Runtime) DoFile(path string) error {
 
 	clos, err := loadCachedOrCompile(mlr.rt, path, buf, rt.TableValue(mlr.rt.GlobalEnv()), false)
 	if clos != nil {
-		_, err = rt.Call1(mlr.rt.MainThread(), rt.FunctionValue(clos))
+		_, err = mlr.Call1(rt.FunctionValue(clos))
 	}
 
 	return err

@@ -50,7 +50,10 @@ while hilbish.interactive do
 	end
 
 	hilbish.running = true
-	hilbish.runner.run(input, priv)
+	local ran, err = pcall(hilbish.runner.run, input, priv)
+	if not ran then
+		io.stderr:write('hilbish: ' .. tostring(err) .. '\n')
+	end
 
 	local ok, term = pcall(function() return terminal.size() end)
 	if ok and term and term.width and term.width > 0 then

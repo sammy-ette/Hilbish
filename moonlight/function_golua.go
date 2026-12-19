@@ -60,10 +60,11 @@ func (mlr *Runtime) Etc() []Value {
 
 func (mlr *Runtime) GoFunction(fun GoToLuaFunc) GoFunctionFunc {
 	return func(t *rt.Thread, c *rt.GoCont) (rt.Cont, error) {
-		prevCont := mlr.curCont
-		mlr.curCont = c
-		err := fun(mlr)
-		mlr.curCont = prevCont
+		// Give this invocation its own Runtime view carrying the GoCont.
+		// Mutating a shared curCont field races when Lua code runs on
+		// different goroutines (e.g. pipeline stages in snail).
+		call := &Runtime{rt: mlr.rt, curCont: c}
+		err := fun(call)
 
 		return c.Next(), err
 	}

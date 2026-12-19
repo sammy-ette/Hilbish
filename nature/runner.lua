@@ -137,6 +137,14 @@ local function finishExec(exitCode, input, priv)
 	bait.throw('command.exit', exitCode, input, priv) -- see nature/hooks.lua
 end
 
+local function errText(err)
+	if type(err) == 'table' and err.message then
+		return tostring(err.message)
+	end
+
+	return tostring(err)
+end
+
 --- Prompts for continued input from the user.
 --- @param prev string
 --- @param newline boolean
@@ -184,7 +192,8 @@ function hilbish.runner.run(input, priv)
 		return
 	end
 
-	local runner = hilbish.runner.get(processed.modifiers.runner or currentRunner)
+	local runnerName = processed.modifiers.runner or currentRunner
+	local runner = hilbish.runner.get(runnerName)
 	local oldDir = hilbish.cwd()
 
 	::rerun::
@@ -237,8 +246,17 @@ function hilbish.runner.run(input, priv)
 
 	local ok, out = pcall(runner.run, command)
 	if not ok then
-		io.stderr:write(out .. '\n')
-		finishExec(124, out.input, priv)
+		io.stderr:write('hilbish: runner ' .. tostring(runnerName)
+			.. ' failed: ' .. errText(out) .. '\n')
+		finishExec(124, command, priv)
+		cdToOld()
+		return
+	end
+
+	if type(out) ~= 'table' then
+		io.stderr:write('hilbish: runner ' .. tostring(runnerName)
+			.. ' returned ' .. type(out) .. ', expected a result table\n')
+		finishExec(124, command, priv)
 		cdToOld()
 		return
 	end
